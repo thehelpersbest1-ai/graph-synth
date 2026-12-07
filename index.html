@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Graph Synth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful instrument, precise like a lab tool
+   IDEA: a piano roll drawn on graph paper — every horizontal line is a pitch
+   PICTURE: the live graph itself, with a sweeping playhead and lit notes
+   COLOUR and TYPE: white paper / deep night; vermilion, cobalt, saffron, plum ink; Sora + Plex Mono for equations
+   LAYOUT: graph on top, transport bar, then equations beside sound settings */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111214);--panel:light-dark(#f3f4f6,#1b1c20);--ink:light-dark(#16171a,#eceef2);--mut:light-dark(#5d6370,#9aa0ad);--line:light-dark(#dfe2e8,#2c2e35);--grid:light-dark(#eef0f4,#1d1f25);--grid2:light-dark(#c9ced8,#3a3d47);--acc:#e4472d;--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Sora,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(16px,3vw,36px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+h2{font-size:18px;margin:0 0 12px}
+.mut{color:var(--mut);font-size:14px}
+button,input,select{font:inherit;font-size:16px;color:var(--ink)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px;margin-bottom:14px}
+.top p{margin:4px 0 0;max-width:60ch}
+.fig{position:relative;height:clamp(320px,54vh,580px);border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.now{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;min-height:44px;padding-top:10px;font-family:'IBM Plex Mono',monospace;font-size:14px}
+.now b{font-weight:600}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+</style>
+<main>
+<div class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Graph Synth</h1>
+      <p class="mut">Type an equation, see its graph, then hear it. The playhead sweeps left to right; each curve's height becomes a pitch.</p>
+    </div>
+  </div>
+  <div class="fig"><canvas id="cv" role="img" aria-label="Graph of the equations with pitch lines"></canvas></div>
+  <div class="sr" id="sr" aria-live="polite"></div>
+  <div class="now" id="now"><span class="mut">Press Play (or the space bar) to hear the graph.</span></div>
+</div></div>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;background:var(--panel);border-radius:14px;padding:12px 16px}
+.play{width:56px;height:56px;border-radius:50%;border:0;background:var(--acc);color:#fff;cursor:pointer;display:grid;place-items:center;flex:none}
+.play svg{width:22px;height:22px;fill:#fff}
+.ctl{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut)}
+.ctl output{font-family:'IBM Plex Mono',monospace;color:var(--ink);min-width:3.5em}
+input[type=range]{accent-color:var(--acc);width:130px;height:44px}
+input[type=checkbox]{accent-color:var(--acc);width:20px;height:20px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer;font-size:14px}
+.chip:hover{border-color:var(--grid2)}
+.chip code{font-family:'IBM Plex Mono',monospace;color:var(--mut);margin-left:6px;font-size:13px}
+</style>
+<div class="band" style="padding-top:0"><div class="wrap">
+  <div class="bar">
+    <button class="play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" id="playIcon"><path d="M7 4l13 8-13 8z"/></svg></button>
+    <label class="ctl">Tempo <input type="range" id="bpm" min="50" max="240" step="1"><output id="bpmO"></output></label>
+    <label class="ctl">Notes per sweep <input type="range" id="steps" min="8" max="64" step="1"><output id="stepsO"></output></label>
+    <label class="ctl">Volume <input type="range" id="vol" min="0" max="1" step="0.01"></label>
+    <label class="ctl"><input type="checkbox" id="loop"> Loop</label>
+  </div>
+  <div class="chips" id="presets"></div>
+</div></div>
+
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border-radius:14px;padding:16px}
+.eq{border-top:1px solid var(--line);padding:12px 0}
+.eq:first-of-type{border-top:0;padding-top:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sw{width:44px;height:44px;border-radius:10px;border:2px solid transparent;cursor:pointer;flex:none}
+.sw.off{opacity:.25}
+.yeq{font-family:'IBM Plex Mono',monospace;color:var(--mut)}
+.row input[type=text]{flex:1 1 180px;font-family:'IBM Plex Mono',monospace;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px}
+.row input.bad,.f input.bad{border-color:var(--bad)}
+select{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px}
+.x{width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;color:var(--mut)}
+.err{color:var(--bad);font-size:13px;margin-top:6px}
+.seq{display:flex;flex-wrap:wrap;gap:3px;margin-top:8px}
+.seq span{font:12px/1 'IBM Plex Mono',monospace;padding:4px 5px;border-radius:5px;background:var(--bg);color:var(--mut);white-space:nowrap;transition:background .08s}
+.seq span.on{color:#fff}
+.add{margin-top:12px;border:1px dashed var(--grid2);background:none;border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer;color:var(--mut)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut)}
+.f input[type=text]{font-family:'IBM Plex Mono',monospace;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px}
+.f input:disabled{opacity:.5}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mut);min-height:44px}
+.how{font-size:14px;color:var(--mut);margin:14px 0 0}
+.help{font-size:13px;color:var(--mut);margin:12px 0 0}
+.help code{font-family:'IBM Plex Mono',monospace;color:var(--ink)}
+</style>
+<div class="band" style="padding-top:0"><div class="wrap cols">
+  <section class="card">
+    <h2>Equations</h2>
+    <div id="eqs"></div>
+    <button class="add" id="add">+ Add equation</button>
+    <p class="help">Write in terms of <code>x</code>. Works: <code>2x^2</code>, <code>sin(x)</code>, <code>sin x</code>, <code>|x|</code>, <code>sqrt</code>, <code>ln</code>, <code>log</code>, <code>exp</code>, <code>abs</code>, <code>floor</code>, <code>round</code>, <code>pi</code>, <code>e</code>, <code>mod(x,3)</code>. Click a colour square to mute that line.</p>
+  </section>
+  <section class="card">
+    <h2>Graph and sound</h2>
+    <div class="grid2">
+      <label class="f">x from <input type="text" id="xmin"></label>
+      <label class="f">x to <input type="text" id="xmax"></label>
+      <p class="err" id="xerr" hidden style="grid-column:1/-1;margin:0"></p>
+      <label class="f">y from <input type="text" id="ymin"></label>
+      <label class="f">y to <input type="text" id="ymax"></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="yauto"> Fit y to the curves automatically</label>
+    <div class="grid2">
+      <label class="f">Scale <select id="scale"></select></label>
+      <label class="f">Key <select id="root"></select></label>
+      <label class="f">Lowest octave <select id="oct"></select></label>
+      <label class="f">Octaves covered <select id="span"></select></label>
+      <label class="f" style="grid-column:1/-1">Style <select id="mode"><option value="notes">Notes (stepped)</option><option value="glide">Glide (smooth slide)</option></select></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="hold"> Hold repeated notes instead of re-striking</label>
+    <p class="how">How it works: the graph's y-range is split into the notes of the chosen scale (the faint horizontal lines). At each step, the curve's height snaps to the nearest line and that note plays. Gaps, undefined points and values off the graph are rests.</p>
+  </section>
+</div></div>
+</main>
+
+<script>
+{
+const NAMES=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+const SCALES={'Major':[0,2,4,5,7,9,11],'Minor':[0,2,3,5,7,8,10],'Pentatonic':[0,2,4,7,9],'Minor pentatonic':[0,3,5,7,10],'Blues':[0,3,5,6,7,10],'Dorian':[0,2,3,5,7,9,10],'Whole tone':[0,2,4,6,8,10],'Chromatic':[0,1,2,3,4,5,6,7,8,9,10,11]};
+const COLORS=['#e4472d','#2f5bd3','#d99a00','#8a3fb5'],CHIP=['#c2361e','#2f5bd3','#d99a00','#8a3fb5'];
+const WAVES=[['triangle','Flute (triangle)'],['sine','Pure (sine)'],['square','Chip (square)'],['sawtooth','Buzzy (saw)']];
+const WEIGHT={sine:1,triangle:.9,square:.32,sawtooth:.38};
+const PRESETS=[
+ ['Wave',['sin(x)']],['Parabola',['x^2']],['Stairs',['floor(x)']],['Bounce',['3|sin(x)|']],
+ ['Spiral',['x sin(x)']],['Heartbeat',['3e^(-x^2/4) cos(6x)']],['Duet',['2sin(x)','cos(x/2)-2']],
+ ['Trio',['sin(x)+2','x/3','-2+cos(2x)/2']]];
+const DEF={eqs:[{src:'sin(x)+sin(2x)/2',wave:'triangle',on:true},{src:'x/4-2',wave:'sine',on:true}],xmin:'-2pi',xmax:'2pi',ymin:'-3',ymax:'3',yauto:true,steps:32,bpm:140,vol:.7,loop:true,scale:'Pentatonic',root:0,oct:3,span:2,mode:'notes',hold:false};
+function sane(o){const d=JSON.parse(JSON.stringify(DEF));if(!o||typeof o!=='object')return d;
+  if(Array.isArray(o.eqs)){const e=o.eqs.filter(q=>q&&typeof q.src==='string').slice(0,4).map(q=>({src:q.src.slice(0,300),wave:WAVES.some(w=>w[0]===q.wave)?q.wave:'triangle',on:q.on!==false}));if(e.length)d.eqs=e}
+  for(const k of ['xmin','xmax','ymin','ymax'])if(typeof o[k]==='string'||typeof o[k]==='number')d[k]=String(o[k]).slice(0,60);
+  for(const k of ['yauto','loop','hold'])if(typeof o[k]==='boolean')d[k]=o[k];
+  const n=(k,a,b,int)=>{const v=+o[k];if(isFinite(v)&&v>=a&&v<=b)d[k]=int?Math.round(v):v};
+  n('steps',8,64,1);n('bpm',50,240,1);n('vol',0,1);n('root',0,11,1);n('oct',1,5,1);n('span',1,4,1);
+  if(o.scale in SCALES)d.scale=o.scale;if(o.mode==='notes'||o.mode==='glide')d.mode=o.mode;return d}
+let S;try{S=sane(JSON.parse(localStorage.getItem('graphSynth')||'null'))}catch(e){S=sane(null)}
+const save=()=>{try{localStorage.setItem('graphSynth',JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id);
+
+/* ---------- safe expression parser (whitelist only) ---------- */
+/* Builds plain closures: no eval/new Function, so it runs under any content security policy. */
+const M=Math;
+const FN={sin:M.sin,cos:M.cos,tan:M.tan,asin:M.asin,acos:M.acos,atan:M.atan,arcsin:M.asin,arccos:M.acos,arctan:M.atan,sinh:M.sinh,cosh:M.cosh,tanh:M.tanh,sqrt:M.sqrt,abs:M.abs,ln:M.log,log:M.log10,exp:M.exp,floor:M.floor,ceil:M.ceil,round:M.round,sign:M.sign,min:M.min,max:M.max,mod:(a,b)=>((a%b)+b)%b,sec:a=>1/M.cos(a),csc:a=>1/M.sin(a),cot:a=>1/M.tan(a)};
+const CONST={pi:()=>M.PI,e:()=>M.E,x:x=>x};
+const WORDS=[...Object.keys(FN),...Object.keys(CONST)].sort((a,b)=>b.length-a.length);
+function tokenize(s){
+  const out=[];const re=/\s*(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[a-zπ]+|\*\*|[-+*/^()%,|])/y;let m;
+  s=s.toLowerCase().replace(/π/g,'pi').replace(/[·×]/g,'*').replace(/−/g,'-');
+  while(re.lastIndex<s.length){
+    const at=re.lastIndex;m=re.exec(s);
+    if(!m){if(/^\s*$/.test(s.slice(at)))break;throw Error('Unexpected "'+s.slice(at).trim()[0]+'"')}
+    const t=m[1];
+    if(/^[a-z]/.test(t)){let w=t;while(w){const k=WORDS.find(k=>w.startsWith(k));if(!k)throw Error('Unknown name "'+w+'"');out.push(FN[k]?{t:'fn',v:FN[k],n:k}:{t:'id',v:CONST[k],n:k});w=w.slice(k.length)}}
+    else if(/^[\d.]/.test(t)){const v=parseFloat(t);out.push({t:'num',v:()=>v,n:t})}
+    else out.push({t:t==='**'?'^':t});
+  }
+  return out;
+}
+function compile(src){
+  let s=String(src).trim().replace(/^y\s*=/i,'').replace(/^f\s*\(\s*x\s*\)\s*=/i,'');
+  if(!s.trim())throw Error('Type an equation');
+  const T=tokenize(s);let i=0,bars=0;const pk=()=>T[i]||{t:'end'};
+  const eat=t=>{if(pk().t!==t)throw Error(t===')'?'Missing ")"':'Expected "'+t+'"');i++};
+  const startsAtom=k=>['num','id','fn','('].includes(k.t);
+  function expr(){let a=term();while(pk().t==='+'||pk().t==='-'){const o=T[i++].t,l=a,r=term();a=o==='+'?x=>l(x)+r(x):x=>l(x)-r(x)}return a}
+  function term(){let a=unary();for(;;){const k=pk(),l=a;
+    if(k.t==='*'){i++;const r=unary();a=x=>l(x)*r(x)}
+    else if(k.t==='/'){i++;const r=unary();a=x=>l(x)/r(x)}
+    else if(k.t==='%'){i++;const r=unary();a=x=>FN.mod(l(x),r(x))}
+    else if(startsAtom(k)||(k.t==='|'&&bars===0)){const r=power();a=x=>l(x)*r(x)}
+    else return a}}
+  function unary(){const k=pk();if(k.t==='-'){i++;const a=unary();return x=>-a(x)}if(k.t==='+'){i++;return unary()}return power()}
+  function power(){const b=atom();if(pk().t==='^'){i++;const e=unary();return x=>M.pow(b(x),e(x))}return b}
+  function atom(){const k=T[i++]||{t:'end'};
+    if(k.t==='num'||k.t==='id')return k.v;
+    if(k.t==='('){const a=expr();eat(')');return a}
+    if(k.t==='|'){bars++;const a=expr();bars--;eat('|');return x=>M.abs(a(x))}
+    if(k.t==='fn'){const f=k.v;
+      if(pk().t==='('){i++;const args=[expr()];while(pk().t===','){i++;args.push(expr())}eat(')');
+        if(args.length===1){const a=args[0];return x=>f(a(x))}return x=>f(...args.map(g=>g(x)))}
+      const a=power();return x=>f(a(x));}
+    throw Error(k.t==='end'?'Equation ends too early':'Unexpected "'+(k.n||k.t)+'"');}
+  const g=expr();if(i<T.length)throw Error('Unexpected "'+(T[i].n||T[i].t)+'"');
+  return x=>{const y=g(x);return typeof y==='number'?y:NaN};
+}
+const num=s=>{const v=compile(s)(0);if(!isFinite(v))throw Error('Not a number');return v};
+
+/* ---------- build controls ---------- */
+$('scale').innerHTML=Object.keys(SCALES).map(k=>`<option>${k}</option>`).join('');
+$('root').innerHTML=NAMES.map((n,i)=>`<option value="${i}">${n}</option>`).join('');
+$('oct').innerHTML=[1,2,3,4,5].map(o=>`<option value="${o}">${o}</option>`).join('');
+$('span').innerHTML=[1,2,3,4].map(o=>`<option value="${o}">${o}</option>`).join('');
+$('presets').innerHTML='<span class="mut" style="align-self:center">Try:</span>'+PRESETS.map((p,i)=>`<button class="chip" data-p="${i}">${p[0]}<code>${p[1][0].replace(/&/g,'&amp;').replace(/</g,'&lt;')}${p[1].length>1?' …':''}</code></button>`).join('');
+for(const k of ['xmin','xmax','ymin','ymax'])$(k).value=S[k];
+for(const k of ['scale','root','oct','span','mode'])$(k).value=S[k];
+for(const k of ['yauto','loop','hold'])$(k).checked=S[k];
+for(const k of ['bpm','steps','vol'])$(k).value=S[k];
+
+let compiled=[];
+function renderEqs(){
+  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  $('eqs').innerHTML=S.eqs.map((q,i)=>`<div class="eq" data-i="${i}">
+    <div class="row"><button class="sw${q.on?'':' off'}" style="background:${COLORS[i]}" data-a="mute" aria-label="Mute line ${i+1}" aria-pressed="${!q.on}"></button>
+    <span class="yeq">y =</span><input type="text" value="${esc(q.src)}" data-a="src" aria-label="Equation ${i+1}" spellcheck="false" autocomplete="off">
+    <select data-a="wave" aria-label="Sound for line ${i+1}">${WAVES.map(w=>`<option value="${w[0]}"${w[0]===q.wave?' selected':''}>${w[1]}</option>`).join('')}</select>
+    ${S.eqs.length>1?`<button class="x" data-a="del" aria-label="Remove line ${i+1}">✕</button>`:''}</div>
+    <div class="err" hidden></div><div class="seq" aria-label="Notes for line ${i+1}"></div></div>`).join('');
+  $('add').hidden=S.eqs.length>=4;
+  update();
+}
+$('eqs').addEventListener('input',e=>{const el=e.target,i=+el.closest('.eq').dataset.i;
+  if(el.dataset.a==='src')S.eqs[i].src=el.value;if(el.dataset.a==='wave')S.eqs[i].wave=el.value;update()});
+$('eqs').addEventListener('click',e=>{const el=e.target.closest('button');if(!el)return;const i=+el.closest('.eq').dataset.i;
+  if(el.dataset.a==='mute'){S.eqs[i].on=!S.eqs[i].on;el.classList.toggle('off',!S.eqs[i].on);el.setAttribute('aria-pressed',String(!S.eqs[i].on));update()}
+  if(el.dataset.a==='del'){S.eqs.splice(i,1);renderEqs()}});
+$('add').onclick=()=>{const w=['triangle','sine','square','sawtooth'][S.eqs.length%4];S.eqs.push({src:'cos(x)',wave:w,on:true});renderEqs();const ins=document.querySelectorAll('.eq input[type=text]');ins[ins.length-1].select()};
+$('presets').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;const p=PRESETS[+b.dataset.p][1];
+  S.eqs=p.map((src,i)=>({src,wave:S.eqs[i]?.wave||WAVES[i%4][0],on:true}));renderEqs()};
+document.querySelector('.cols').addEventListener('input',e=>{const id=e.target.id;if(!id||!(id in S))return;
+  S[id]=e.target.type==='checkbox'?e.target.checked:['root','oct','span'].includes(id)?+e.target.value:e.target.value;update()});
+document.querySelector('.bar').addEventListener('input',e=>{const id=e.target.id;if(!(id in S))return;S[id]=e.target.type==='checkbox'?e.target.checked:+e.target.value;update()});
+
+/* ---------- compute graph + notes ---------- */
+let D=null;
+const nameOf=m=>NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);
+const freq=m=>440*Math.pow(2,(m-69)/12);
+function update(){
+  $('bpmO').textContent=S.bpm+' bpm';$('stepsO').textContent=S.steps;
+  let xmin,xmax;
+  let xmsg='';try{xmin=num(S.xmin);xmax=num(S.xmax);if(!(xmax>xmin))xmsg='"x to" must be bigger than "x from".'}catch(e){xmsg='x range: '+e.message}
+  for(const k of ['xmin','xmax']){$(k).classList.toggle('bad',!!xmsg);$(k).setAttribute('aria-invalid',xmsg?'true':'false')}
+  $('xerr').hidden=!xmsg;$('xerr').textContent=xmsg?xmsg+' Showing the last valid range.':'';
+  if(xmsg){xmin=D?D.xmin:-2*Math.PI;xmax=D?D.xmax:2*Math.PI}
+  const rows=[...document.querySelectorAll('.eq')];
+  compiled=S.eqs.map((q,i)=>{const err=rows[i]?.querySelector('.err'),inp=rows[i]?.querySelector('input[type=text]');
+    try{const f=compile(q.src);f(1);if(err){err.hidden=true;inp.classList.remove('bad');inp.setAttribute('aria-invalid','false')}return f}
+    catch(e){if(err){err.hidden=false;err.textContent=e.message;inp.classList.add('bad');inp.setAttribute('aria-invalid','true')}return null}});
+  const N=700,curves=compiled.map(f=>{const pts=[];for(let j=0;j<=N;j++){const x=xmin+j/N*(xmax-xmin);pts.push([x,f?f(x):NaN])}return pts});
+  let ymin,ymax;
+  if(S.yauto){const v=[];curves.forEach((c,i)=>{if(compiled[i])c.forEach(p=>{if(isFinite(p[1]))v.push(p[1])})});v.sort((a,b)=>a-b);
+    if(v.length){const q=p=>v[Math.min(v.length-1,Math.floor(p*(v.length-1)))];ymin=q(.02);ymax=q(.98)}else{ymin=-1;ymax=1}
+    if(ymax-ymin<1e-6){ymin-=1;ymax+=1}const pad=(ymax-ymin)*.1;ymin-=pad;ymax+=pad;
+    const r=x=>+x.toPrecision(3);$('ymin').value=r(ymin);$('ymax').value=r(ymax);S.ymin=String(r(ymin));S.ymax=String(r(ymax))}
+  else{let ok=true;try{ymin=num(S.ymin);ymax=num(S.ymax);ok=ymax>ymin}catch(e){ok=false}
+    if(!ok){ymin=D?D.ymin:-3;ymax=D?D.ymax:3}for(const k of ['ymin','ymax']){$(k).classList.toggle('bad',!ok);$(k).setAttribute('aria-invalid',ok?'false':'true')}
+    if(!ok){$('xerr').hidden=false;$('xerr').textContent+=' "y to" must be a number bigger than "y from".'}}
+  $('ymin').disabled=$('ymax').disabled=S.yauto;if(S.yauto)for(const k of ['ymin','ymax']){$(k).classList.remove('bad');$(k).setAttribute('aria-invalid','false')}
+  const sc=SCALES[S.scale]||SCALES.Major,nDeg=sc.length*S.span+1,base=12*(S.oct+1)+S.root;
+  const degMidi=d=>base+12*Math.floor(d/sc.length)+sc[d%sc.length];
+  const steps=+S.steps,xs=[...Array(steps)].map((_,i)=>xmin+(i+.5)/steps*(xmax-xmin));
+  const notes=compiled.map(f=>xs.map(x=>{const y=f?f(x):NaN;if(!isFinite(y)||y<ymin||y>ymax)return null;
+    const d=Math.round((y-ymin)/(ymax-ymin)*(nDeg-1));return{d,m:degMidi(d),yq:ymin+d/(nDeg-1)*(ymax-ymin)}}));
+  D={xmin,xmax,ymin,ymax,curves,notes,xs,steps,nDeg,degMidi,base};
+  cv.setAttribute('aria-label','Graph of '+S.eqs.map((q,i)=>'y = '+q.src+(q.on?'':' (muted)')).join(', ')+' from x = '+(+xmin.toFixed(2))+' to '+(+xmax.toFixed(2))+', with '+S.scale+' pitch lines');
+  rows.forEach((r,i)=>{r.querySelector('.seq').innerHTML=(notes[i]||[]).map(n=>`<span>${n?nameOf(n.m):'·'}</span>`).join('')});
+  lastStep=-1;save();draw();
+}
+
+/* ---------- drawing ---------- */
+const cv=$('cv'),cx=cv.getContext('2d');let curP=-1;
+const probe=document.createElement('i');probe.className='sr';document.body.appendChild(probe);let PAL=null;
+function pal(){if(PAL)return PAL;const o={};for(const k of ['--ink','--mut','--grid','--grid2']){probe.style.color='var('+k+')';o[k]=getComputedStyle(probe).color}return PAL=o}
+const repaint=()=>{PAL=null;draw()};
+function ticks(a,b,n){const r=(b-a)/n,p=Math.pow(10,Math.floor(Math.log10(r))),m=r/p,st=(m<1.5?1:m<3.5?2:m<7.5?5:10)*p,out=[];for(let t=Math.ceil(a/st)*st;t<=b+1e-9;t+=st)out.push(+t.toPrecision(10));return out}
+function draw(){
+  if(!D)return;const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+  cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,W,H);
+  const P=pal(),C=k=>P[k];
+  const narrow=W<520,L=narrow?34:46,R=narrow?36:50,T=12,B=26,pw=W-L-R,ph=H-T-B;
+  const X=x=>L+(x-D.xmin)/(D.xmax-D.xmin)*pw,Y=y=>T+(1-(y-D.ymin)/(D.ymax-D.ymin))*ph;
+  cx.font='11px "IBM Plex Mono",monospace';cx.textBaseline='middle';
+  // pitch lines (the "staff")
+  const gap=ph/(D.nDeg-1);
+  for(let d=0;d<D.nDeg;d++){const m=D.degMidi(d),tonic=(m-D.base)%12===0,y=Y(D.ymin+d/(D.nDeg-1)*(D.ymax-D.ymin));
+    if(gap<4&&!tonic)continue;cx.strokeStyle=tonic?C('--grid2'):C('--grid');cx.lineWidth=1;cx.beginPath();cx.moveTo(L,y);cx.lineTo(L+pw,y);cx.stroke();
+    if(tonic||gap>=13){cx.fillStyle=tonic?C('--ink'):C('--mut');cx.textAlign='left';cx.fillText(nameOf(m),L+pw+6,y)}}
+  // x grid + labels
+  cx.textAlign='center';cx.fillStyle=C('--mut');
+  for(const t of ticks(D.xmin,D.xmax,narrow?4:8)){const x=X(t);cx.strokeStyle=C('--grid');cx.beginPath();cx.moveTo(x,T);cx.lineTo(x,T+ph);cx.stroke();cx.fillText(+t.toFixed(4),x,T+ph+14)}
+  cx.textAlign='right';
+  for(const t of ticks(D.ymin,D.ymax,narrow?4:6)){const y=Y(t);if(y<T+6||y>T+ph-6)continue;cx.fillText(+t.toFixed(4),L-6,y)}
+  cx.strokeStyle=C('--mut');cx.lineWidth=1.25;
+  if(D.xmin<0&&D.xmax>0){cx.beginPath();cx.moveTo(X(0),T);cx.lineTo(X(0),T+ph);cx.stroke()}
+  if(D.ymin<0&&D.ymax>0){cx.beginPath();cx.moveTo(L,Y(0));cx.lineTo(L+pw,Y(0));cx.stroke()}
+  cx.save();cx.beginPath();cx.rect(L,T,pw,ph);cx.clip();
+  const step=curP>=0?Math.min(D.steps-1,Math.floor(curP*D.steps)):-1,bw=Math.max(3,pw/D.steps*.7);
+  D.curves.forEach((c,i)=>{if(!compiled[i])return;const on=S.eqs[i].on,col=COLORS[i];
+    // note blocks
+    D.notes[i].forEach((n,k)=>{if(!n)return;cx.globalAlpha=!on?.08:k===step?1:.28;cx.fillStyle=col;const h=k===step?Math.max(8,Math.min(14,gap)):Math.max(5,Math.min(9,gap*.7));
+      cx.beginPath();cx.roundRect?cx.roundRect(X(D.xs[k])-bw/2,Y(n.yq)-h/2,bw,h,3):cx.rect(X(D.xs[k])-bw/2,Y(n.yq)-h/2,bw,h);cx.fill()});
+    // curve
+    cx.globalAlpha=on?1:.3;cx.strokeStyle=col;cx.lineWidth=2.5;cx.lineJoin='round';cx.beginPath();let pen=false,py=0;const span=D.ymax-D.ymin;
+    for(const [x,y] of c){if(!isFinite(y)||Math.abs(y-D.ymin)>span*20){pen=false;continue}
+      if(pen&&Math.abs(y-py)>span*1.5)pen=false;const sx=X(x),sy=Y(y);pen?cx.lineTo(sx,sy):cx.moveTo(sx,sy);pen=true;py=y}
+    cx.stroke();cx.globalAlpha=1});
+  if(curP>=0){const x=L+curP*pw;cx.strokeStyle=C('--ink');cx.lineWidth=2;cx.globalAlpha=.7;cx.beginPath();cx.moveTo(x,T);cx.lineTo(x,T+ph);cx.stroke();cx.globalAlpha=1}
+  cx.restore();
+}
+const ro=new ResizeObserver(draw);ro.observe(cv);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',repaint);
+const mo=new MutationObserver(repaint);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+/* ---------- audio ---------- */
+let ac=null,master=null,playing=false,sweeps=[],timer=null,raf=0,lastStep=-1;
+function stepDur(){return 60/S.bpm/2}
+function scheduleSweep(t0){
+  const bus=ac.createGain();bus.connect(master);
+  const sd=stepDur(),dur=sd*D.steps,act=S.eqs.filter((q,i)=>q.on&&compiled[i]).length||1,amp=.3/Math.sqrt(act);
+  S.eqs.forEach((q,i)=>{if(!q.on||!compiled[i])return;const peak=amp*(WEIGHT[q.wave]||.5);
+    if(S.mode==='glide'){
+      const o=ac.createOscillator(),g=ac.createGain();o.type=q.wave;o.connect(g).connect(bus);
+      const G=D.steps*4,dt=dur/G,span=S.span*12,f=compiled[i];let was=false;g.gain.setValueAtTime(0,t0);o.frequency.setValueAtTime(freq(D.base),t0);
+      for(let j=0;j<G;j++){const x=D.xmin+(j+.5)/G*(D.xmax-D.xmin),y=f(x),t=t0+j*dt,v=isFinite(y)&&y>=D.ymin&&y<=D.ymax;
+        if(v){const fr=freq(D.base+(y-D.ymin)/(D.ymax-D.ymin)*span);was?o.frequency.linearRampToValueAtTime(fr,t):o.frequency.setValueAtTime(fr,t);if(!was)g.gain.setTargetAtTime(peak,t,.012)}
+        else if(was)g.gain.setTargetAtTime(0,t,.012);was=v}
+      g.gain.setTargetAtTime(0,t0+dur-.03,.012);o.start(t0);o.stop(t0+dur+.2);
+    }else{
+      const ns=D.notes[i];for(let k=0;k<ns.length;k++){const n=ns[k];if(!n)continue;let len=1;
+        if(S.hold)while(k+len<ns.length&&ns[k+len]&&ns[k+len].m===n.m)len++;
+        const t=t0+k*sd,d=len*sd,o=ac.createOscillator(),g=ac.createGain();o.type=q.wave;o.frequency.value=freq(n.m);o.connect(g).connect(bus);
+        g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+.012);g.gain.setTargetAtTime(peak*.55,t+.012,.09);g.gain.setTargetAtTime(0,t+d-.04,.018);
+        o.start(t);o.stop(t+d+.15);k+=len-1}
+    }});
+  sweeps.push({start:t0,dur,steps:D.steps,bus});
+}
+function start(){
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){$('now').textContent='Audio is not available in this browser.';return}
+  master=ac.createGain();master.gain.value=S.vol;const comp=ac.createDynamicsCompressor();master.connect(comp).connect(ac.destination);
+  sweeps=[];playing=true;scheduleSweep(ac.currentTime+.08);
+  $('playIcon').innerHTML='<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';$('sr').textContent='Playing';$('play').setAttribute('aria-label','Stop');
+  timer=setInterval(tick,60);raf=requestAnimationFrame(frame);
+}
+function stop(){
+  playing=false;clearInterval(timer);cancelAnimationFrame(raf);
+  if(master){const m=master;try{m.gain.setTargetAtTime(0,ac.currentTime,.02)}catch(e){}setTimeout(()=>m.disconnect(),150);master=null}
+  curP=-1;lastStep=-1;document.querySelectorAll('.seq span.on').forEach(s=>{s.classList.remove('on');s.style.background='';s.style.color=''});
+  $('playIcon').innerHTML='<path d="M7 4l13 8-13 8z"/>';$('play').setAttribute('aria-label','Play');$('sr').textContent='Stopped';
+  $('now').innerHTML='<span class="mut">Stopped. Press Play (or the space bar) to hear it again.</span>';draw();
+}
+function tick(){
+  if(!playing)return;const now=ac.currentTime,last=sweeps[sweeps.length-1],end=last.start+last.dur;
+  if(master)master.gain.setTargetAtTime(S.vol,now,.05);
+  sweeps=sweeps.filter(s=>s===last||s.start+s.dur>now-1);
+  if(S.loop&&now>end-1.2)scheduleSweep(end);
+  else if(!S.loop&&now>end+.1)stop();
+}
+function frame(){
+  if(!playing)return;const now=ac.currentTime;let cur=null;for(const s of sweeps)if(s.start<=now)cur=s;
+  if(cur){curP=Math.min(1,(now-cur.start)/cur.dur);const k=Math.min(D.steps-1,Math.floor(curP*D.steps));
+    if(k!==lastStep){lastStep=k;
+      document.querySelectorAll('.seq span.on').forEach(s=>{s.classList.remove('on');s.style.background='';s.style.color=''});
+      const parts=[`<span>x = <b>${(D.xmin+curP*(D.xmax-D.xmin)).toFixed(2)}</b></span>`];
+      document.querySelectorAll('.eq').forEach((r,i)=>{const sp=r.querySelectorAll('.seq span')[k];if(sp&&D.notes[i]?.[k]&&S.eqs[i].on){sp.classList.add('on');sp.style.background=CHIP[i];sp.style.color=i===2?'#1a1200':'#fff'}
+        const n=D.notes[i]?.[k];if(compiled[i]&&S.eqs[i].on)parts.push(`<span><i class="dot" style="background:${COLORS[i]}"></i>${n?`<b>${nameOf(n.m)}</b> ${Math.round(freq(n.m))} Hz`:'rest'}</span>`)});
+      $('now').innerHTML=parts.join('')}
+  }
+  draw();raf=requestAnimationFrame(frame);
+}
+$('play').onclick=()=>playing?stop():start();
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.closest('input,select,textarea,button')){e.preventDefault();playing?stop():start()}});
+$('loop').addEventListener('change',()=>{if(playing&&!S.loop){const now=ac.currentTime;const fut=sweeps.filter(s=>s.start>now);if(fut.length<sweeps.length){fut.forEach(s=>s.bus.disconnect());sweeps=sweeps.filter(s=>s.start<=now)}}});
+renderEqs();
+}
+</script>
+</body>
+</html>
